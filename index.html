@@ -136,11 +136,21 @@ addEventListener('pagehide',function(){send({t:'bye'})});
 function ready(){return profile().then(function(u){me.n=String(u.nick).slice(0,16);me.k=skinOf(u.skin);$('who').textContent='Ты вошёл как '+me.n;$('nick').hidden=$('pw').hidden=true})}
 if(acc&&acc.ref)ready().catch(function(){acc=null});
 $('play').onclick=function(){var b=this,err=function(){acc=null;me.n='';$('who').textContent='Неверный ник или пароль, либо нет связи';$('nick').hidden=$('pw').hidden=false;b.disabled=false};
- var go=function(){me.id=acc.id+'-'+Math.random().toString(36).slice(2,6);me.x=Math.random()*3-1.5;ac=new (window.AudioContext||window.webkitAudioContext)();mine=human(me.n,me.k);$('start').remove();started=true;connect()};
+ var go=function(){me.id=acc.id+'-'+Math.random().toString(36).slice(2,6);me.x=Math.random()*3-1.5;me.j=Date.now();ac=new (window.AudioContext||window.webkitAudioContext)();mine=human(me.n,me.k);$('start').remove();started=true;connect()};
  if(me.n)return go();b.disabled=true;
  var low=$('nick').value.trim().toLowerCase(),mail=Array.from(low).map(function(c){return c.charCodeAt(0).toString(16)}).join('.')+'@games.example.com';
  api('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+KEY,{email:mail,password:$('pw').value,returnSecureToken:true}).then(function(j){acc={id:j.localId,tok:j.idToken,ref:j.refreshToken,mail:mail,exp:Date.now()+3500000};localStorage.setItem('me',JSON.stringify(acc));return ready()}).then(go,err)};
 
+/* команды */
+var TM=[{n:'Красные',c:'#ff3b4e'},{n:'Синие',c:'#2f8bff'}],shown=-1;me.tm=0;me.j=0;
+function everyone(){return [me].concat(Object.keys(others).map(function(i){return others[i].p}))}
+function total(i){return everyone().reduce(function(a,p){return a+(p.tm===i?+p.sc||0:0)},0)}
+function mark(g,i){if(!g.tmr){g.tmr=new T.Mesh(new T.TorusGeometry(.6,.1,8,28),new T.MeshBasicMaterial());g.tmr.rotation.x=Math.PI/2;g.tmr.position.y=.1;g.add(g.tmr)}g.tmr.visible=i===0||i===1;if(g.tmr.visible)g.tmr.material.color.set(TM[i].c)}
+/* если в команде на 2 человека больше, переходит тот, кто зашёл в неё последним */
+function balance(){if(!started||!net||!net.connected||Date.now()-me.j<2500)return;var all=everyone().filter(function(p){return p.j}),mine_=all.filter(function(p){return p.tm===me.tm});
+ if(mine_.length-(all.length-mine_.length)>1&&mine_.every(function(p){return p===me||p.j<me.j||(p.j===me.j&&p.id<me.id)}))me.tm=1-me.tm;
+ if(shown!==me.tm){shown=me.tm;log('Твоя команда: '+TM[me.tm].n)}}
+setInterval(function(){balance();if(started)send({t:'p',p:me})},1000);
 /* действия */
 function held(){for(var i=0;i<C.length;i++)if(C[i].o===me.id)return i;return -1}
 function lose(){var i=held();if(i<0)return;var c=C[i],g=ground(me.x,me.z,me.y+.5);if(g<0){home(i)}else{c.o=null;c.x=me.x;c.z=me.z;c.y=g}cs(i)}
@@ -148,7 +158,7 @@ var cool=0;
 function target(){var i=held();if(i>=0)return {l:'Бросить',f:lose};
  for(i=0;i<C.length;i++){var c=C[i];if(!c.o&&Date.now()>c.back&&Math.hypot(c.x-me.x,c.z-me.z)<1.3&&Math.abs(c.y-me.y)<1)return {l:'Взять',f:function(){C[i].o=me.id;cs(i);SFX.take()}}}
  if(Math.hypot(me.x-12.5,me.z+1.5)<1.7&&me.y<2)return {l:'Дёрнуть рычаг',f:function(){bridge=Date.now()+15000;send({t:'br',v:bridge});SFX.lever()}};
- for(var id in others){var p=others[id].p,dx=p.x-me.x,dz=p.z-me.z,k=Math.hypot(dx,dz);if(k<1.6&&Math.abs(p.y-me.y)<1&&Date.now()>cool)return {l:'Толкнуть',f:function(){cool=Date.now()+2000;send({t:'push',to:id,x:dx/(k||1),z:dz/(k||1)});SFX.push()}}}
+ for(var id in others){var p=others[id].p;if(p.tm===me.tm)continue;var dx=p.x-me.x,dz=p.z-me.z,k=Math.hypot(dx,dz);if(k<1.6&&Math.abs(p.y-me.y)<1&&Date.now()>cool)return {l:'Толкнуть',f:function(){cool=Date.now()+2000;send({t:'push',to:id,x:dx/(k||1),z:dz/(k||1)});SFX.push()}}}
  return null}
 function act(){var a=target();if(a)a.f()}
 function ground(x,z,y){var best=-9;P.forEach(function(p){if(p.on&&Math.abs(x-p.x)<p.w+.2&&Math.abs(z-p.z)<p.d+.2&&p.y<=y&&p.y>best)best=p.y});return best}
@@ -183,7 +193,7 @@ function frame(ms){requestAnimationFrame(frame);if(innerWidth!==lw||innerHeight!
  lava.position.y=ly+Math.sin(sec*2)*.05;ring.rotation.y=t*2;ring.position.y=1.4+Math.sin(t*3)*.15;
  var off=Math.sin(sec*1.3)*.7;[[mE,6.3+off],[mW,-6.3-off]].forEach(function(a){var p=a[0],dx=a[1]-p.x;if(onG&&Math.abs(me.x-p.x)<p.w&&Math.abs(me.z)<p.d&&Math.abs(me.y-p.y)<.1)me.x+=dx;p.x=p.g.position.x=a[1]});
  br.on=br.g.visible=now<bridge;stick.rotation.z=br.on?-.7:.7;
- if(started){var round=Math.floor(sec/180);if(round!==me.round){if(me.round){var best=[me].concat(Object.keys(others).map(function(i){return others[i].p})).sort(function(a,b){return b.sc-a.sc})[0];log('Раунд окончен. Победил '+best.n+' ('+best.sc+')');SFX.bank();C.forEach(function(_,i){home(i);C[i].back=0})}me.round=round;me.sc=0}
+ if(started){var round=Math.floor(sec/180);if(round!==me.round){if(me.round){var r0=total(0),r1=total(1);log('Раунд окончен. '+(r0===r1?'Ничья':'Победили '+TM[r0>r1?0:1].n)+' ('+r0+' : '+r1+')');SFX.bank();C.forEach(function(_,i){home(i);C[i].back=0})}me.round=round;me.sc=0}
   var g=gp(),x=jx+g[0],y=jy+g[1];if(keys.KeyW||keys.ArrowUp)y-=1;if(keys.KeyS||keys.ArrowDown)y+=1;if(keys.KeyA)x-=1;if(keys.KeyD)x+=1;if(keys.ArrowLeft)yaw+=2.2*dt;if(keys.ArrowRight)yaw-=2.2*dt;
   var l=Math.max(1,Math.hypot(x,y));x/=l;y/=l;var h=held(),sp=(h<0?5.5:h?4.6:4)*(onG?1:1.2),mx=(x*Math.cos(yaw)+y*Math.sin(yaw))*sp,mz=(y*Math.cos(yaw)-x*Math.sin(yaw))*sp;
   me.w=Math.hypot(x,y)>.1?1:0;if(me.w)me.r=Math.atan2(mx,mz);var nx=me.x+(mx+vx)*dt,nz=me.z+(mz+vz)*dt;vx*=.9;vz*=.9;
@@ -195,11 +205,11 @@ function frame(ms){requestAnimationFrame(frame);if(innerWidth!==lw||innerHeight!
   me.h=held()>=0?1:0;pose(mine,me,t);if(t-sent>.1){sent=t;send({t:'p',p:me})}
   var a=target(),b=$('act'),lb=a?a.l:'';b.style.display=lb?'block':'none';if(b.textContent!==lb)b.textContent=lb;
   var w=cyc>28&&cyc<41;$('warn').textContent=w?(cyc<33?'Лава поднимется через '+Math.ceil(33-cyc):'Спасайся от лавы'):br.on?'Мост открыт: '+Math.ceil((bridge-now)/1000):'';if(w&&!warned)SFX.warn();warned=w;
-  if(t-hud>.5){hud=t;var list=[me].concat(Object.keys(others).map(function(i){return others[i].p})).sort(function(a,b){return b.sc-a.sc}).slice(0,5),el=$('hud'),left=180-Math.floor(sec%180);el.textContent='До конца '+Math.floor(left/60)+':'+('0'+left%60).slice(-2);list.forEach(function(p){var r=document.createElement('b'),n=document.createElement('span'),s=document.createElement('span');n.textContent=p.n;s.textContent=p.sc;r.append(n,s);el.append(r)})}
+  if(t-hud>.5){hud=t;var list=[me].concat(Object.keys(others).map(function(i){return others[i].p})).sort(function(a,b){return b.sc-a.sc}).slice(0,5),el=$('hud'),left=180-Math.floor(sec%180);el.textContent='До конца '+Math.floor(left/60)+':'+('0'+left%60).slice(-2);TM.forEach(function(m,i){var r=document.createElement('b'),n=document.createElement('span'),v=document.createElement('span');r.style.color=i?'#7db8ff':'#ff8a94';n.textContent=m.n+(me.tm===i?' (ты)':'');v.textContent=total(i);r.append(n,v);el.append(r)});list.forEach(function(p){var r=document.createElement('b'),n=document.createElement('span'),s=document.createElement('span');n.textContent=p.n;r.style.borderLeft='4px solid '+(TM[p.tm]?TM[p.tm].c:'transparent');n.style.paddingLeft='6px';s.textContent=p.sc;r.append(n,s);el.append(r)})}
   if(t-beat>.45&&!mute){beat=t;var k=Math.floor(t/.45)%8;beep([110,0,165,0,131,0,147,165][k]||1,.3,'sine',0,[.09,0,.06,0,.07,0,.05,.05][k]||.001)}
   mine.visible=!first;if(first){cam.position.set(me.x,me.y+1.6,me.z);cam.lookAt(me.x-Math.sin(yaw)*5,me.y+.6,me.z-Math.cos(yaw)*5)}else{var far=8;cam.position.lerp(new T.Vector3(me.x+Math.sin(yaw)*far,me.y+5.2,me.z+Math.cos(yaw)*far),.14);cam.lookAt(me.x,me.y+1,me.z)}}
  else{cam.position.set(Math.sin(t*.15)*24,15,Math.cos(t*.15)*24);cam.lookAt(0,1,0)}
- Object.keys(others).forEach(function(id){var o=others[id];if(now-o.at>12000)return drop(id);pose(o.g,o.p,t)});
+ Object.keys(others).forEach(function(id){var o=others[id];if(now-o.at>12000)return drop(id);pose(o.g,o.p,t);mark(o.g,o.p.tm)});if(mine)mark(mine,me.tm);
  C.forEach(function(c,i){var o=c.o===me.id?me:c.o&&others[c.o]&&others[c.o].p;c.g.visible=!!c.o||now>c.back;c.m.rotation.y=t*2+i;if(o)c.g.position.set(o.x,o.y+2.9,o.z);else c.g.position.set(c.x,c.y+.75+Math.sin(t*3+i)*.12,c.z)});
  R.render(S,cam)}
 requestAnimationFrame(frame);
