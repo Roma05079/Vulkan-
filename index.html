@@ -62,7 +62,7 @@ body.tv .top>*{height:auto}
 <div id="log" aria-live="polite"></div>
 <div id="hud" class="glass"></div><div id="warn"></div></div>
 <form id="chat" class="glass"><input id="msg" maxlength="80" placeholder="Напиши сообщение" autocomplete="off"><button class="go">Отправить</button></form>
-<div id="start"><div class="glass"><h1>Кристальный вулкан</h1><p>Неси кристаллы в реактор, толкай соперников и спасайся от лавы. Золотой стоит 5 очков.</p><p id="who">Войди со своим аккаунтом Games.</p>
+<div id="start"><div class="glass"><h1>Кристальный вулкан</h1><small>Версия 3</small><p>Неси кристаллы в реактор, толкай соперников и спасайся от лавы. Золотой стоит 5 очков.</p><p id="who">Войди со своим аккаунтом Games.</p>
 <input id="nick" maxlength="16" placeholder="Ник в Games" autocomplete="username"><input id="pw" type="password" placeholder="Пароль" autocomplete="current-password"><button id="play" class="go">Играть</button><a href="index.html" style="color:#fff">Регистрация в Games</a></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.3.5/dist/mqtt.min.js"></script>
@@ -109,7 +109,7 @@ function beep(f,len,type,to,vol,wait){if(!ac||mute||!volume)return;vol=(vol||.08
 var SFX={jump:function(){beep(280,.18,'square',620)},pad:function(){beep(180,.5,'sawtooth',1200)},take:function(){[660,880,1320].forEach(function(f,i){beep(f,.12,'triangle',0,.15,i*.07)})},bank:function(){[523,659,784,1047,1319].forEach(function(f,i){beep(f,.25,'triangle',0,.16,i*.09)})},push:function(){beep(220,.2,'sawtooth',60,.2)},die:function(){beep(500,.6,'sawtooth',50,.15)},lever:function(){beep(120,.15);beep(90,.2,'square',0,.1,.15)},warn:function(){beep(440,.4,'square',880,.07);beep(440,.4,'square',880,.07,.5)}};
 /* вход и связь */
 var KEY='AIzaSyC7QGnlj414_pwm1A5RPJmSmYLbXCfEZ6s',DOC='https://firestore.googleapis.com/v1/projects/games-2bac0/databases/(default)/documents/users/',ROOM='roma05079-games/vulkan1';
-var me={id:'',n:'',x:0,y:2,z:3,r:Math.PI,w:0,s:0,h:0,d:0,sc:0,round:0},mine,others={},net=null,started=false,acc=null,bridge=0;
+var me={id:'',n:'',x:0,y:2,z:3,r:Math.PI,w:0,s:0,h:0,d:0,sc:0,round:0},mine,others={},started=false,acc=null,bridge=0;
 try{acc=JSON.parse(localStorage.getItem('me'))}catch(e){}
 function log(t){var d=document.createElement('div');d.textContent=t;$('log').append(d);if(!$('log').classList.contains('open')&&t.indexOf(': ')>0)$('dot').style.display='block';while($('log').children.length>5)$('log').firstChild.remove();setTimeout(function(){d.remove()},12000)}
 function api(u,b,h){return fetch(u,{method:b?'POST':'GET',headers:h||{},body:b&&JSON.stringify(b)}).then(function(r){if(!r.ok)throw 0;return r.json()})}
@@ -117,8 +117,12 @@ function token(){if(Date.now()<acc.exp)return Promise.resolve(acc.tok);return ap
 function skinOf(k){var d={skin:'#f5cd30',shirt:'#0d69ac',legs:'#3aa655',hairC:'#5a3418'};for(var n in d)if(k&&/^#[0-9a-f]{6}$/i.test(k[n]))d[n]=k[n];return d}
 function profile(){return token().then(function(t){return api(DOC+acc.id,null,{Authorization:'Bearer '+t})}).then(function(d){return JSON.parse(d.fields.json.stringValue)})}
 
-function send(m){if(net&&net.connected){m.from=me.id;net.publish(ROOM,JSON.stringify(m))}}
-function status(){$('net').textContent=net&&net.connected?'В игре: '+(1+Object.keys(others).length):'Подключение'}
+/* три сервера сразу: игроки встретятся, если у них общий хотя бы один */
+var URLS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'],nets=[],seq=0,seen={},old={},cnt=0;
+function up(){return nets.filter(function(n){return n.connected}).length}
+function send(m){if(!up())return;m.from=me.id;m.q=me.id+':'+(++seq);var d=JSON.stringify(m);nets.forEach(function(n){if(n.connected)n.publish(ROOM,d)})}
+function fresh(q){if(!q)return true;if(seen[q]||old[q])return false;seen[q]=1;if(++cnt>2000){old=seen;seen={};cnt=0}return true}
+function status(){$('net').textContent=up()?'В игре: '+(1+Object.keys(others).length)+' (серверы '+up()+' из '+URLS.length+')':'Подключение'}
 function drop(id){var o=others[id];if(o){S.remove(o.g);delete others[id]}C.forEach(function(c,i){if(c.o===id)home(i)});status()}
 function cs(i){var c=C[i];send({t:'c',i:i,o:c.o,x:c.x,y:c.y,z:c.z,back:c.back})}
 var vx=0,vz=0,vy=0;
@@ -130,8 +134,10 @@ function get(m){if(!m||m.from===me.id)return;
  else if(m.t==='push'&&m.to===me.id){vx=+m.x*14;vz=+m.z*14;vy=5;lose();SFX.push()}
  else if(m.t==='say'){var x=String(m.x).slice(0,80);log(String(m.n).slice(0,16)+': '+x);if(others[m.from])say(others[m.from].g,x)}
  else if(m.t==='bye')drop(m.from)}
-function connect(){ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(!window.mqtt){$('net').textContent='Нет связи';return}net=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{reconnectPeriod:2000});
- net.on('connect',function(){net.subscribe(ROOM,function(){send({t:'hi',p:me});status()})});net.on('close',status);net.on('message',function(_,b){try{get(JSON.parse(b.toString()))}catch(e){}})}
+function connect(){ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(!window.mqtt){$('net').textContent='Нет связи';log('Не загрузилась библиотека связи');return}
+ nets=URLS.map(function(u){var n=mqtt.connect(u,{reconnectPeriod:2000,clientId:'vk_'+Math.random().toString(36).slice(2,12)});
+  n.on('connect',function(){n.subscribe(ROOM,function(e){if(!e)send({t:'hi',p:me});status()})});n.on('close',status);n.on('error',function(){});
+  n.on('message',function(_,b){try{var m=JSON.parse(b.toString());if(fresh(m.q))get(m)}catch(e){console.error(e)}});return n})}
 addEventListener('pagehide',function(){send({t:'bye'})});
 function ready(){return profile().then(function(u){me.n=String(u.nick).slice(0,16);me.k=skinOf(u.skin);$('who').textContent='Ты вошёл как '+me.n;$('nick').hidden=$('pw').hidden=true})}
 if(acc&&acc.ref)ready().catch(function(){acc=null});
@@ -147,7 +153,7 @@ function everyone(){return [me].concat(Object.keys(others).map(function(i){retur
 function total(i){return everyone().reduce(function(a,p){return a+(p.tm===i?+p.sc||0:0)},0)}
 function mark(g,i){if(!g.tmr){g.tmr=new T.Mesh(new T.TorusGeometry(.6,.1,8,28),new T.MeshBasicMaterial());g.tmr.rotation.x=Math.PI/2;g.tmr.position.y=.1;g.add(g.tmr)}g.tmr.visible=i===0||i===1;if(g.tmr.visible)g.tmr.material.color.set(TM[i].c)}
 /* если в команде на 2 человека больше, переходит тот, кто зашёл в неё последним */
-function balance(){if(!started||!net||!net.connected||Date.now()-me.j<2500)return;var all=everyone().filter(function(p){return p.j}),mine_=all.filter(function(p){return p.tm===me.tm});
+function balance(){if(!started||!up()||Date.now()-me.j<2500)return;var all=everyone().filter(function(p){return p.j}),mine_=all.filter(function(p){return p.tm===me.tm});
  if(mine_.length-(all.length-mine_.length)>1&&mine_.every(function(p){return p===me||p.j<me.j||(p.j===me.j&&p.id<me.id)}))me.tm=1-me.tm;
  if(shown!==me.tm){shown=me.tm;log('Твоя команда: '+TM[me.tm].n)}}
 setInterval(function(){balance();if(started)send({t:'p',p:me})},1000);
@@ -205,7 +211,7 @@ function frame(ms){requestAnimationFrame(frame);if(innerWidth!==lw||innerHeight!
   me.h=held()>=0?1:0;pose(mine,me,t);if(t-sent>.1){sent=t;send({t:'p',p:me})}
   var a=target(),b=$('act'),lb=a?a.l:'';b.style.display=lb?'block':'none';if(b.textContent!==lb)b.textContent=lb;
   var w=cyc>28&&cyc<41;$('warn').textContent=w?(cyc<33?'Лава поднимется через '+Math.ceil(33-cyc):'Спасайся от лавы'):br.on?'Мост открыт: '+Math.ceil((bridge-now)/1000):'';if(w&&!warned)SFX.warn();warned=w;
-  if(t-hud>.5){hud=t;var list=[me].concat(Object.keys(others).map(function(i){return others[i].p})).sort(function(a,b){return b.sc-a.sc}).slice(0,5),el=$('hud'),left=180-Math.floor(sec%180);el.textContent='До конца '+Math.floor(left/60)+':'+('0'+left%60).slice(-2);TM.forEach(function(m,i){var r=document.createElement('b'),n=document.createElement('span'),v=document.createElement('span');r.style.color=i?'#7db8ff':'#ff8a94';n.textContent=m.n+(me.tm===i?' (ты)':'');v.textContent=total(i);r.append(n,v);el.append(r)});list.forEach(function(p){var r=document.createElement('b'),n=document.createElement('span'),s=document.createElement('span');n.textContent=p.n;r.style.borderLeft='4px solid '+(TM[p.tm]?TM[p.tm].c:'transparent');n.style.paddingLeft='6px';s.textContent=p.sc;r.append(n,s);el.append(r)})}
+  if(t-hud>.5){hud=t;var list=[me].concat(Object.keys(others).map(function(i){return others[i].p})).sort(function(a,b){return b.sc-a.sc}).slice(0,5),el=$('hud'),left=180-Math.floor(sec%180);el.textContent='До конца '+Math.floor(left/60)+':'+('0'+left%60).slice(-2);var all=document.createElement('b');all.textContent=up()?'В игре: '+everyone().length:'Нет связи с сервером';el.append(all);TM.forEach(function(m,i){var r=document.createElement('b'),n=document.createElement('span'),v=document.createElement('span');r.style.color=i?'#7db8ff':'#ff8a94';n.textContent=m.n+(me.tm===i?' (ты)':'');v.textContent=total(i);r.append(n,v);el.append(r)});list.forEach(function(p){var r=document.createElement('b'),n=document.createElement('span'),s=document.createElement('span');n.textContent=p.n;r.style.borderLeft='4px solid '+(TM[p.tm]?TM[p.tm].c:'transparent');n.style.paddingLeft='6px';s.textContent=p.sc;r.append(n,s);el.append(r)})}
   if(t-beat>.45&&!mute){beat=t;var k=Math.floor(t/.45)%8;beep([110,0,165,0,131,0,147,165][k]||1,.3,'sine',0,[.09,0,.06,0,.07,0,.05,.05][k]||.001)}
   mine.visible=!first;if(first){cam.position.set(me.x,me.y+1.6,me.z);cam.lookAt(me.x-Math.sin(yaw)*5,me.y+.6,me.z-Math.cos(yaw)*5)}else{var far=8;cam.position.lerp(new T.Vector3(me.x+Math.sin(yaw)*far,me.y+5.2,me.z+Math.cos(yaw)*far),.14);cam.lookAt(me.x,me.y+1,me.z)}}
  else{cam.position.set(Math.sin(t*.15)*24,15,Math.cos(t*.15)*24);cam.lookAt(0,1,0)}
